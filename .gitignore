@@ -1,0 +1,8 @@
+node_modules/
+dist/
+apps/api/storage/
+*.sqlite*
+.env
+.env.*
+!.env.example
+.DS_Store

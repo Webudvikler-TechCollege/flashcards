@@ -1,0 +1,18 @@
+{
+  "name": "devcards-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": ["apps/*"],
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w @devcards/api\" \"npm run dev -w @devcards/web\"",
+    "build": "npm run build -w @devcards/web",
+    "start": "NODE_ENV=production npm start -w @devcards/api",
+    "lint": "oxlint apps",
+    "test": "npm test -w @devcards/api",
+    "db:studio": "npm run db:studio -w @devcards/api",
+    "db:backup": "node apps/api/src/backup.js"
+  },
+  "devDependencies": {"concurrently": "^9.2.1", "oxlint": "^1.94.0"},
+  "overrides": {"@prisma/config": {"effect": "3.22.1"}}
+}

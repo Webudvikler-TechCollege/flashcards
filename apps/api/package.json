@@ -1,0 +1,19 @@
+{
+  "name": "@devcards/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test",
+    "db:studio": "prisma studio --config prisma.config.ts --port 5555"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.2.1",
+    "helmet": "^8.1.0"
+  },
+  "devDependencies": {
+    "prisma": "~7.10.1"
+  }
+}
