@@ -1,6 +1,8 @@
 import originalCards from '../data/flashcards.json' with { type: 'json' }
 import expandedCards from '../data/flashcards-expanded.json' with { type: 'json' }
 import labels from '../data/card-labels.json' with { type: 'json' }
+import danishExplanations from '../data/explanations-da-lix20.json' with { type: 'json' }
+import { measureLix } from './readability.js'
 import { batch } from './database.js'
 
 // Run explicitly before a remote deployment, not on every function cold start.
@@ -46,6 +48,15 @@ export async function migrateCards(db) {
         args: [categories[card.category] ?? card.category, (translations[card.id] ?? card.term).trim().toLowerCase(), card.id],
       })))
       await db.prepare('INSERT INTO migrations (id, applied_at) VALUES (?, ?)').run(labelsMigration, new Date().toISOString())
+    }
+    const explanationMigration = '004-danish-explanations-lix20'
+    if (!await db.prepare('SELECT id FROM migrations WHERE id = ?').get(explanationMigration)) {
+      const updates = Object.entries(danishExplanations).map(([id, explanation]) => {
+        if (measureLix(explanation).rounded !== 20) throw new Error(`Expected rounded LIX 20 for ${id}`)
+        return { sql: 'UPDATE cards SET explanation = ? WHERE id = ?', args: [explanation, id] }
+      })
+      updates.push({ sql: 'INSERT INTO migrations (id, applied_at) VALUES (?, ?)', args: [explanationMigration, new Date().toISOString()] })
+      await batch(db, updates)
     }
     await db.exec('COMMIT')
   } catch (error) {

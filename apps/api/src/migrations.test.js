@@ -32,6 +32,8 @@ test('expands an existing database without replacing edits or student answers', 
     db.exec(`
       CREATE TABLE migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
       INSERT INTO migrations VALUES ('001-import-cards', '2026-01-01');
+      -- Test the additive expansion independently of the later, intentional rewrite.
+      INSERT INTO migrations VALUES ('004-danish-explanations-lix20', '2026-01-01');
       CREATE TABLE cards (id TEXT PRIMARY KEY, category TEXT, term TEXT, explanation TEXT, example TEXT);
       CREATE TABLE explanations (user_id INTEGER, card_id TEXT, text TEXT);
       INSERT INTO explanations VALUES (1, 'js-1', 'Elevens forklaring');

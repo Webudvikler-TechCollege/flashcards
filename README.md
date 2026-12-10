@@ -79,6 +79,14 @@ Kun `term` og `category` ændres. Forklaringerne er stadig danske, og kodeeksemp
 
 Nye kort oprettet i Prisma Studio skal følge samme navngivning og bruge en af de fem kategorier. Historiske JSON-importfiler indeholder fortsat de oprindelige labels; migration 003 normaliserer dem ved første import.
 
+## Danske forklaringer med LIX 20
+
+De 146 kort har korte danske forklaringer i `apps/api/data/explanations-da-lix20.json`. Migration `004-danish-explanations-lix20` erstatter de eksisterende faglige forklaringer én gang. Den ændrer ikke termer, kategorier, kodeeksempler eller elevernes egne svar. Senere manuelle rettelser bevares ved genstart.
+
+Alle tekster måles til **LIX 20 ved afrunding** med `src/readability.js`: antal ord pr. sætning plus procentdelen af ord med mere end seks bogstaver. Danske bogstaver tælles med, tal tæller som ord, og bindestregsord tæller som ét ord. Punktum inde i et navn som Node.js afslutter ikke en sætning. Andre målere kan tælle kodeord anderledes. LIX måler tekstens form, ikke hvor svært selve fagbegrebet er.
+
+`npm test` kontrollerer LIX, dækning af alle 146 kort og at migrationen bevarer andre data. På Turso anvendes migrationer eksplicit med `npm run db:turso:setup`; lokalt sker det ved opstart. Tag backup af kortene før nye redaktionelle migrationer, da de bevidst erstatter tidligere forklaringer.
+
 ## Prisma Studio
 
 Åbn databasen grafisk fra monorepoets rod:
