@@ -5,28 +5,28 @@ import { readFileSync } from 'node:fs'
 import { migrateCards } from './migrations.js'
 import { createApp } from './app.js'
 
-test('one-time import preserves edits, deletions and existing student data', () => {
+test('one-time import preserves edits, deletions and existing student data', async () => {
   const db = new DatabaseSync(':memory:')
   try {
     // Existing pre-migration student data must remain untouched.
     db.exec(`CREATE TABLE explanations (user_id INTEGER, card_id TEXT, text TEXT);
       INSERT INTO explanations VALUES (1, 'js-1', 'Mit eget svar');`)
-    migrateCards(db)
+    await migrateCards(db)
     assert.equal(db.prepare('SELECT count(*) AS count FROM cards').get().count, 146)
     assert.equal(db.prepare("SELECT term FROM cards WHERE id = 'js-1'").get().term, 'closure')
     db.prepare('UPDATE cards SET explanation = ? WHERE id = ?').run('Ny forklaring', 'js-1')
     db.prepare('DELETE FROM cards WHERE id = ?').run('js-2')
-    migrateCards(db)
+    await migrateCards(db)
     assert.equal(db.prepare('SELECT count(*) AS count FROM cards').get().count, 145)
     assert.equal(db.prepare("SELECT explanation FROM cards WHERE id = 'js-1'").get().explanation, 'Ny forklaring')
     assert.equal(db.prepare('SELECT text FROM explanations').get().text, 'Mit eget svar')
     db.exec('DELETE FROM cards')
-    migrateCards(db)
+    await migrateCards(db)
     assert.equal(db.prepare('SELECT count(*) AS count FROM cards').get().count, 0)
   } finally { db.close() }
 })
 
-test('expands an existing database without replacing edits or student answers', () => {
+test('expands an existing database without replacing edits or student answers', async () => {
   const db = new DatabaseSync(':memory:')
   try {
     db.exec(`
@@ -47,31 +47,31 @@ test('expands an existing database without replacing edits or student answers', 
     }
     db.prepare('UPDATE cards SET explanation = ? WHERE id = ?').run('Lærerens rettelse', 'js-1')
     db.prepare('DELETE FROM cards WHERE id = ?').run('js-2')
-    migrateCards(db)
+    await migrateCards(db)
     assert.equal(db.prepare('SELECT count(*) AS count FROM cards').get().count, 145)
     assert.equal(db.prepare("SELECT explanation FROM cards WHERE id = 'js-1'").get().explanation, 'Lærerens rettelse')
     assert.equal(db.prepare('SELECT text FROM explanations').get().text, 'Elevens forklaring')
     assert.equal(db.prepare("SELECT term FROM cards WHERE id = 'router-outlet'").get().term, 'outlet')
     db.prepare('UPDATE cards SET explanation = ? WHERE id = ?').run('Ny Outlet-forklaring', 'router-outlet')
     db.prepare('DELETE FROM cards WHERE id = ?').run('basic-let')
-    migrateCards(db)
+    await migrateCards(db)
     assert.equal(db.prepare('SELECT count(*) AS count FROM cards').get().count, 144)
     assert.equal(db.prepare("SELECT explanation FROM cards WHERE id = 'router-outlet'").get().explanation, 'Ny Outlet-forklaring')
     assert.equal(db.prepare("SELECT count(*) AS count FROM migrations WHERE id = '002-expand-cards'").get().count, 1)
   } finally { db.close() }
 })
 
-test('English lowercase labels and five categories preserve content and references', () => {
+test('English lowercase labels and five categories preserve content and references', async () => {
   const db = new DatabaseSync(':memory:')
   try {
-    migrateCards(db)
+    await migrateCards(db)
     // Simulate the pre-label-migration database, including a teacher's changes.
     db.prepare('DELETE FROM migrations WHERE id = ?').run('003-english-terms-and-categories')
     db.prepare('UPDATE cards SET term = ?, category = ?, explanation = ? WHERE id = ?').run('Afledt state', 'React', 'Min danske rettelse', 'react-derived')
     db.prepare('UPDATE cards SET term = ?, category = ? WHERE id = ?').run('useState', 'Hooks', 'react-2')
     db.prepare('UPDATE cards SET term = ?, category = ? WHERE id = ?').run('Funktion', 'Grundlæggende JS', 'basic-function')
     const before = db.prepare('SELECT id, explanation, example FROM cards ORDER BY id').all()
-    migrateCards(db)
+    await migrateCards(db)
     assert.deepEqual(db.prepare('SELECT id, explanation, example FROM cards ORDER BY id').all(), before)
     const cards = db.prepare('SELECT id, term, category FROM cards').all()
     assert.deepEqual([...new Set(cards.map(card => card.category))].sort(), ['API', 'Git', 'Javascript', 'React', 'Typescript'])
@@ -85,13 +85,13 @@ test('English lowercase labels and five categories preserve content and referenc
     assert.equal(cards.find(card => card.id === 'basic-function').term, 'function')
     assert.equal(cards.find(card => card.id === 'prisma-1').category, 'API')
     db.prepare('UPDATE cards SET term = ? WHERE id = ?').run('edited term', 'basic-function')
-    migrateCards(db)
+    await migrateCards(db)
     assert.equal(db.prepare("SELECT term FROM cards WHERE id = 'basic-function'").get().term, 'edited term')
   } finally { db.close() }
 })
 
 test('API reads current database content, not JSON or startup cache', async () => {
-  const { app, db } = createApp({ databasePath: ':memory:' })
+  const { app, db } = await createApp({ databasePath: ':memory:' })
   const server = app.listen(0, '127.0.0.1')
   await new Promise(resolve => server.once('listening', resolve))
   const base = `http://127.0.0.1:${server.address().port}/api`

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createApp } from './app.js'
 
 test('healthcheck and secure authentication behind a configured proxy', async () => {
-  const { app, db } = createApp({ databasePath: ':memory:', secureCookies: true, trustProxy: 1 })
+  const { app, db } = await createApp({ databasePath: ':memory:', secureCookies: true, trustProxy: 1 })
   assert.equal(app.get('trust proxy'), 1)
   const server = app.listen(0, '127.0.0.1')
   await new Promise(resolve => server.once('listening', resolve))

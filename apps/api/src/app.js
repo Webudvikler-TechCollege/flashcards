@@ -1,27 +1,35 @@
 import express from 'express'
 import helmet from 'helmet'
-import { rateLimit } from 'express-rate-limit'
-import { DatabaseSync } from 'node:sqlite'
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit'
+import { openDatabase, initializeSchema } from './database.js'
+import { DatabaseRateLimitStore } from './rate-limit-store.js'
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash } from 'node:crypto'
 import { promisify } from 'node:util'
-import { mkdirSync } from 'node:fs'
 import { migrateCards } from './migrations.js'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 
 const scrypt = promisify(scryptCallback)
 const hashToken = token => createHash('sha256').update(token).digest('hex')
 const lifetime = 1000 * 60 * 60 * 24 * 7
 
-export function createApp({ databasePath = fileURLToPath(new URL('../storage/flashcards.sqlite', import.meta.url)), secureCookies = process.env.COOKIE_SECURE === 'true', trustProxy = false } = {}) {
-  if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
-  const db = new DatabaseSync(databasePath)
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, salt TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS explanations (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, card_id TEXT NOT NULL, text TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, card_id));
-  `)
-  migrateCards(db)
+export async function createApp({
+  databasePath,
+  databaseUrl = process.env.TURSO_DATABASE_URL,
+  authToken = process.env.TURSO_AUTH_TOKEN,
+  database,
+  initialize = !databaseUrl,
+  secureCookies = process.env.COOKIE_SECURE === 'true',
+  trustProxy = false,
+  serveStatic = false,
+  staticDirectory,
+} = {}) {
+  const db = database ?? await openDatabase({ databasePath, databaseUrl, authToken })
+  if (initialize) {
+    try {
+      await initializeSchema(db)
+      await migrateCards(db)
+    } catch (error) { db.close(); throw error }
+  }
   const app = express()
   app.disable('x-powered-by')
   app.set('trust proxy', trustProxy)
@@ -35,32 +43,37 @@ export function createApp({ databasePath = fileURLToPath(new URL('../storage/fla
     next()
   })
   app.use(express.json({ limit: '32kb' }))
-  app.use('/api', (req, res, next) => {
+  app.use('/api', async (req, res, next) => {
     const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('devcards_session='))
     const token = cookie?.slice('devcards_session='.length)
     if (token && /^[a-f0-9]{64}$/.test(token)) {
       req.tokenHash = hashToken(token)
-      req.user = db.prepare('SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(req.tokenHash, Date.now())
+      req.user = await db.prepare('SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(req.tokenHash, Date.now())
     }
     next()
   })
-  const authLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'For mange forsøg. Prøv igen om 15 minutter.' } })
+  const authLimit = rateLimit({
+    windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
+    store: new DatabaseRateLimitStore(db),
+    keyGenerator: req => ipKeyGenerator(req.netlifyClientIp ?? req.ip),
+    message: { error: 'For mange forsøg. Prøv igen om 15 minutter.' },
+  })
   const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: secureCookies, path: '/' }
-  function session(req, res, user) {
-    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
-    if (req.tokenHash) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(req.tokenHash)
+  async function session(req, res, user) {
+    await db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now())
+    if (req.tokenHash) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(req.tokenHash)
     const token = randomBytes(32).toString('hex')
-    db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(hashToken(token), user.id, Date.now() + lifetime)
+    await db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(hashToken(token), user.id, Date.now() + lifetime)
     res.cookie('devcards_session', token, { ...cookieOptions, maxAge: lifetime })
     return { id: user.id, email: user.email }
   }
   const requireUser = (req, res, next) => req.user ? next() : res.status(401).json({ error: 'Log ind for at gemme og hente dine forklaringer.' })
-  app.get('/api/health', (req, res) => {
-    db.prepare('SELECT id FROM cards LIMIT 1').get()
+  app.get('/api/health', async (req, res) => {
+    await db.prepare('SELECT id FROM cards LIMIT 1').get()
     res.json({ status: 'ok' })
   })
-  app.get('/api/cards', (req, res) => {
-    res.json({ cards: db.prepare('SELECT id, category, term, explanation, example FROM cards ORDER BY rowid').all() })
+  app.get('/api/cards', async (req, res) => {
+    res.json({ cards: await db.prepare('SELECT id, category, term, explanation, example FROM cards ORDER BY rowid').all() })
   })
   app.get('/api/auth/me', (req, res) => res.json({ user: req.user ?? null }))
   for (const action of ['register', 'login']) {
@@ -73,39 +86,36 @@ export function createApp({ databasePath = fileURLToPath(new URL('../storage/fla
       if (action === 'register') {
         const salt = randomBytes(16).toString('hex')
         const hash = (await scrypt(password, salt, 64)).toString('hex')
-        try {
-          const result = db.prepare('INSERT INTO users (email, password_hash, salt) VALUES (?, ?, ?)').run(normalizedEmail, hash, salt)
-          return res.status(201).json({ user: session(req, res, { id: Number(result.lastInsertRowid), email: normalizedEmail }) })
-        } catch (error) {
-          if (error.errcode === 2067) return res.status(409).json({ error: 'E-mailadressen er allerede i brug.' })
-          throw error
-        }
+        const result = await db.prepare('INSERT INTO users (email, password_hash, salt) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id').get(normalizedEmail, hash, salt)
+        if (!result) return res.status(409).json({ error: 'E-mailadressen er allerede i brug.' })
+        return res.status(201).json({ user: await session(req, res, { id: Number(result.id), email: normalizedEmail }) })
       }
-      const user = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail)
+      const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail)
       const candidate = await scrypt(password, user?.salt ?? 'dummy-salt-for-missing-user', 64)
       if (!user || !timingSafeEqual(candidate, Buffer.from(user.password_hash, 'hex'))) return res.status(401).json({ error: 'Forkert e-mail eller adgangskode.' })
-      res.json({ user: session(req, res, user) })
+      res.json({ user: await session(req, res, user) })
     })
   }
-  app.post('/api/auth/logout', (req, res) => {
-    if (req.tokenHash) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(req.tokenHash)
+  app.post('/api/auth/logout', async (req, res) => {
+    if (req.tokenHash) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(req.tokenHash)
     res.clearCookie('devcards_session', cookieOptions)
     res.json({ ok: true })
   })
-  app.get('/api/explanations', requireUser, (req, res) => {
-    res.json({ explanations: db.prepare('SELECT card_id AS cardId, text, updated_at AS updatedAt FROM explanations WHERE user_id = ?').all(req.user.id) })
+  app.get('/api/explanations', requireUser, async (req, res) => {
+    res.json({ explanations: await db.prepare('SELECT card_id AS cardId, text, updated_at AS updatedAt FROM explanations WHERE user_id = ?').all(req.user.id) })
   })
-  app.put('/api/explanations/:cardId', requireUser, (req, res) => {
-    if (!db.prepare('SELECT id FROM cards WHERE id = ?').get(req.params.cardId)) return res.status(404).json({ error: 'Begrebet findes ikke.' })
+  app.put('/api/explanations/:cardId', requireUser, async (req, res) => {
+    if (!await db.prepare('SELECT id FROM cards WHERE id = ?').get(req.params.cardId)) return res.status(404).json({ error: 'Begrebet findes ikke.' })
     const text = req.body?.text
     if (typeof text !== 'string' || text.length > 10000) return res.status(400).json({ error: 'Forklaringen må højst være 10.000 tegn.' })
     const updatedAt = new Date().toISOString()
-    db.prepare('INSERT INTO explanations (user_id, card_id, text, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, card_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at').run(req.user.id, req.params.cardId, text, updatedAt)
+    await db.prepare('INSERT INTO explanations (user_id, card_id, text, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, card_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at').run(req.user.id, req.params.cardId, text, updatedAt)
     res.json({ explanation: { cardId: req.params.cardId, text, updatedAt } })
   })
   app.use('/api', (req, res) => res.status(404).json({ error: 'API-ruten findes ikke.' }))
-  if (process.env.NODE_ENV === 'production') {
-    const web = fileURLToPath(new URL('../../web/dist/', import.meta.url))
+  if (serveStatic) {
+    if (!staticDirectory) throw new Error('Provide staticDirectory when serving the frontend')
+    const web = staticDirectory
     app.use(express.static(web))
     app.get('/{*path}', (req, res) => res.sendFile(resolve(web, 'index.html')))
   }

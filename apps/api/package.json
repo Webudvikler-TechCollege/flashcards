@@ -9,9 +9,11 @@
     "db:studio": "prisma studio --config prisma.config.ts --port 5555"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "express": "^5.1.0",
     "express-rate-limit": "^8.2.1",
-    "helmet": "^8.1.0"
+    "helmet": "^8.1.0",
+    "serverless-http": "^4.0.0"
   },
   "devDependencies": {
     "prisma": "~7.10.1"

@@ -2,7 +2,11 @@
 
 React-frontend og Node.js/Express-backend med 146 danske flashcards, brugeroprettelse, login og private forklaringer. Det oprindelige frontend-projekt i `../../Frontends/javascript-flashcards` er ikke ændret.
 
-## Railway
+## Netlify + Turso
+
+Projektet understøtter nu Netlify Functions med en ekstern Turso-database, mens lokal SQLite-drift bevares. Følg **[Netlify-vejledningen](docs/netlify.md)** for oprettelse af database, engangsopsætning og deployment fra GitHub. Credentials skal gemmes privat, og der er endnu ikke publiceret et Netlify-site.
+
+## Railway (alternativ)
 
 Projektet er klargjort til én Railway-service med Docker og et permanent SQLite-volume. Se [deployment-vejledningen](docs/railway.md) for GitHub, miljøvariabler, domæne, dataoverførsel og backups. Der er endnu ikke oprettet eller publiceret en Railway-service.
 
@@ -37,13 +41,15 @@ Forklaringer er private for den pågældende konto og bedømmes ikke automatisk.
 apps/
   web/                 React + Vite
     src/api.js         HTTP-klient; ingen flashcard-data i frontend
-  api/                 Express + node:sqlite
+  api/                 Express + node:sqlite lokalt / libSQL i Turso
     data/flashcards.json  Oprindelige 36 kort til engangsimport
     data/flashcards-expanded.json  110 ekstra kort til engangsopdatering
     src/migrations.js  Importerer kort til SQLite én gang
     src/app.js         API, autentifikation og database
     src/app.test.js    Integrationstest med separat, midlertidig database
-    storage/           Automatisk oprettet SQLite-database (git-ignoreret)
+    storage/           Automatisk oprettet lokal SQLite-database (git-ignoreret)
+netlify/functions/     Serverless API-entrypoint
+netlify.toml           Build, API-redirects og sikkerhedsheadere
 ```
 
 Flashcards ligger i SQLite-tabellen `cards` med kolonnerne `id`, `category`, `term`, `explanation` og `example`. API'et læser direkte fra databasen ved hver request. Rediger kortene med eksempelvis DB Browser for SQLite eller DBeaver, og genindlæs frontenden for at hente ændringerne.
@@ -60,10 +66,10 @@ Eksempel i en SQLite-klient:
 SELECT * FROM cards;
 UPDATE cards SET explanation = 'En opdateret forklaring' WHERE id = 'js-1';
 INSERT INTO cards (id, category, term, explanation, example)
-VALUES ('js-7', 'JavaScript', 'Spread syntax', 'Spreder elementer fra et array.', 'const copy = [...items];');
+VALUES ('js-7', 'Javascript', 'spread syntax', 'Spreder elementer fra et array.', 'const copy = [...items];');
 ```
 
-Flashcards, brugere, sessioner og forklaringer gemmes i `apps/api/storage/flashcards.sqlite`. Data overlever genstart. Tag backup af databasen; stop serveren før en simpel filkopi, eller brug SQLite-backupværktøjer, som håndterer WAL korrekt. Testene bruger ikke denne database.
+Ved lokal drift gemmes flashcards, brugere, sessioner og forklaringer i `apps/api/storage/flashcards.sqlite`. På Netlify gemmes de i Turso. Data overlever genstart. Tag backup af databasen; stop serveren før en simpel filkopi, eller brug SQLite-backupværktøjer, som håndterer WAL korrekt. Testene bruger ikke denne database.
 
 ## Termer og kategorier
 
@@ -83,7 +89,7 @@ npm run db:studio
 
 Studio åbner på **http://localhost:5555**. Her kan du se og redigere `cards`, `users`, `explanations`, `sessions` og `migrations`. Rediger normalt kun kortenes indhold; ændr ikke password-hashes, kort-ID'er eller migrationsregistreringer manuelt. Tag backup før større ændringer. Genindlæs flashcard-siden efter redigering af kort.
 
-Prisma Studio bruger `apps/api/prisma.config.ts` og læser den eksisterende SQLite-database direkte. Backend bruger fortsat `node:sqlite`; der er ikke tilføjet Prisma Client eller Prisma Migrate. Kør backend én gang først, hvis databasen endnu ikke findes.
+Prisma Studio bruger `apps/api/prisma.config.ts` og læser den lokale SQLite-database direkte, ikke Turso. Backend bruger `node:sqlite` lokalt og `@libsql/client` mod Turso; der er ikke tilføjet Prisma Client eller Prisma Migrate. Kør backend én gang først, hvis databasen endnu ikke findes.
 
 Bruger du en alternativ database, skal både backend og Studio startes med samme absolutte `DATABASE_PATH`:
 
@@ -100,7 +106,8 @@ Prisma er fastlagt til den stabile 7.10-patchserie frem for den aktuelle 8.0-rel
 ```sh
 npm run dev      # Begge apps samtidigt
 npm run lint
-npm run db:studio # Åbn SQLite i Prisma Studio (port 5555)
+npm run db:studio # Åbn lokal SQLite i Prisma Studio (port 5555)
+npm run db:turso:setup # Opret/migrér Turso med credentials fra rodens .env
 npm test         # Auth, brugerisolering, validering, CSRF, logout og persistens
 npm run build    # Byg frontend
 npm start        # Backend serverer også den byggede frontend på port 3001
@@ -112,6 +119,7 @@ Efter `npm run build && npm start` åbnes http://localhost:3001. `vite preview` 
 
 | Metode | Rute | Funktion |
 | --- | --- | --- |
+| GET | `/api/health` | Database-healthcheck |
 | GET | `/api/cards` | Alle faglige kort |
 | GET | `/api/auth/me` | Aktuel bruger eller null |
 | POST | `/api/auth/register` | Opret konto: `{ email, password }` |
@@ -126,7 +134,7 @@ Skrivende requests kræver `Content-Type: application/json` og `X-Devcards-Reque
 
 - Adgangskoder hashes med scrypt og individuelle, tilfældige salts.
 - Tilfældige sessionstokens sendes i HttpOnly/SameSite=Lax-cookies. Kun deres SHA-256-hashes gemmes i databasen. Sessioner udløber efter syv dage og slettes ved logout.
-- Login og oprettelse er rate-begrænset; SQL bruger bundne parametre.
+- Login og oprettelse er rate-begrænset med en delt `rate_limits`-tabel, så grænsen overlever function cold starts; SQL bruger bundne parametre.
 - API'et tillader ikke CORS. Krav om JSON og en custom header beskytter skrivende routes mod cross-origin formularrequests.
 - Egne forklaringer vises som tekst, ikke HTML.
 - Skrifttyper hentes fra Google Fonts med systemskrifter som fallback.

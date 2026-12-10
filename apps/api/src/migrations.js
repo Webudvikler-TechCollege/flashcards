@@ -1,10 +1,13 @@
-import { readFileSync } from 'node:fs'
+import originalCards from '../data/flashcards.json' with { type: 'json' }
+import expandedCards from '../data/flashcards-expanded.json' with { type: 'json' }
+import labels from '../data/card-labels.json' with { type: 'json' }
+import { batch } from './database.js'
 
-// Import exactly once: database edits and deletions must survive restarts.
-export function migrateCards(db) {
-  db.exec('BEGIN IMMEDIATE')
+// Run explicitly before a remote deployment, not on every function cold start.
+export async function migrateCards(db) {
+  await db.exec('BEGIN IMMEDIATE')
   try {
-    db.exec(`
+    await db.exec(`
       CREATE TABLE IF NOT EXISTS migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS cards (
         id TEXT PRIMARY KEY NOT NULL,
@@ -15,39 +18,38 @@ export function migrateCards(db) {
       );
     `)
     const batches = [
-      ['001-import-cards', '../data/flashcards.json'],
-      ['002-expand-cards', '../data/flashcards-expanded.json'],
+      ['001-import-cards', originalCards],
+      ['002-expand-cards', expandedCards],
     ]
-    for (const [migrationId, file] of batches) {
-      if (db.prepare('SELECT id FROM migrations WHERE id = ?').get(migrationId)) continue
-      const cards = JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'))
-      const insert = db.prepare('INSERT INTO cards (id, category, term, explanation, example) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING')
+    for (const [migrationId, cards] of batches) {
+      if (await db.prepare('SELECT id FROM migrations WHERE id = ?').get(migrationId)) continue
       const ids = new Set()
-      for (const card of cards) {
+      const statements = cards.map(card => {
         if (['id', 'category', 'term', 'explanation', 'example'].some(key => typeof card[key] !== 'string' || !card[key].trim()) || ids.has(card.id)) {
-          throw new Error(`Invalid or duplicate card in ${file}: ${card.id}`)
+          throw new Error(`Invalid or duplicate card in ${migrationId}: ${card.id}`)
         }
         ids.add(card.id)
-        insert.run(card.id, card.category, card.term, card.explanation, card.example)
-      }
-      db.prepare('INSERT INTO migrations (id, applied_at) VALUES (?, ?)').run(migrationId, new Date().toISOString())
+        return {
+          sql: 'INSERT INTO cards (id, category, term, explanation, example) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING',
+          args: [card.id, card.category, card.term, card.explanation, card.example],
+        }
+      })
+      statements.push({ sql: 'INSERT INTO migrations (id, applied_at) VALUES (?, ?)', args: [migrationId, new Date().toISOString()] })
+      await batch(db, statements)
     }
     const labelsMigration = '003-english-terms-and-categories'
-    if (!db.prepare('SELECT id FROM migrations WHERE id = ?').get(labelsMigration)) {
-      const { categories, translations } = JSON.parse(readFileSync(new URL('../data/card-labels.json', import.meta.url), 'utf8'))
-      const update = db.prepare('UPDATE cards SET category = ?, term = ? WHERE id = ?')
-      for (const card of db.prepare('SELECT id, category, term FROM cards').all()) {
-        update.run(
-          categories[card.category] ?? card.category,
-          (translations[card.id] ?? card.term).trim().toLowerCase(),
-          card.id,
-        )
-      }
-      db.prepare('INSERT INTO migrations (id, applied_at) VALUES (?, ?)').run(labelsMigration, new Date().toISOString())
+    if (!await db.prepare('SELECT id FROM migrations WHERE id = ?').get(labelsMigration)) {
+      const { categories, translations } = labels
+      const cards = await db.prepare('SELECT id, category, term FROM cards').all()
+      await batch(db, cards.map(card => ({
+        sql: 'UPDATE cards SET category = ?, term = ? WHERE id = ?',
+        args: [categories[card.category] ?? card.category, (translations[card.id] ?? card.term).trim().toLowerCase(), card.id],
+      })))
+      await db.prepare('INSERT INTO migrations (id, applied_at) VALUES (?, ?)').run(labelsMigration, new Date().toISOString())
     }
-    db.exec('COMMIT')
+    await db.exec('COMMIT')
   } catch (error) {
-    db.exec('ROLLBACK')
+    await db.exec('ROLLBACK')
     throw error
   }
 }

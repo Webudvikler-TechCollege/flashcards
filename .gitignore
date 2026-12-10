@@ -6,3 +6,4 @@ apps/api/storage/
 .env.*
 !.env.example
 .DS_Store
+.netlify/
