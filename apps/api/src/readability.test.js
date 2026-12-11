@@ -5,7 +5,9 @@ import original from '../data/flashcards.json' with { type: 'json' }
 import expanded from '../data/flashcards-expanded.json' with { type: 'json' }
 import texts from '../data/explanations-da-lix20.json' with { type: 'json' }
 import { measureLix } from './readability.js'
-import { migrateCards } from './migrations.js'
+import { migrateCards as migrateAllCards } from './migrations.js'
+
+const migrateCards = db => migrateAllCards(db, { includeCatalog: false })
 
 test('all 146 Danish explanations have rounded LIX 20', () => {
   const expectedIds = [...original, ...expanded].map(card => card.id).sort()

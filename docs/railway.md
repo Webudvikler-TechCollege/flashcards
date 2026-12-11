@@ -35,7 +35,7 @@ Deploy servicen og vælg **Generate Domain** i dens netværksindstillinger. Angi
 Kontrollér:
 
 - `/api/health` returnerer `{"status":"ok"}`. Railway bruger dette til deployment-healthcheck, ikke som fuld ekstern oppetidsovervågning.
-- Forsiden viser 146 kort i en ny database og de fem kategorier.
+- Forsiden viser 278 kort i en ny database og de fem kategorier.
 - Opret en testkonto, gem en forklaring, log ud og ind igen.
 - Genstart/redeploy servicen, og kontrollér, at forklaringen stadig findes.
 - Test fra to forskellige brugerkonti, at private forklaringer er adskilt.

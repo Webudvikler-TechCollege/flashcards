@@ -50,12 +50,12 @@ test('Netlify adapter with async libSQL: auth, isolation, cookies and cold start
   try {
     await initializeSchema(db)
     await migrateCards(db)
-    await db.prepare('UPDATE cards SET explanation = ? WHERE id = ?').run('Min rettelse', 'js-1')
+    await db.prepare('UPDATE cards SET explanation = ? WHERE id = ?').run('Min rettelse', 'js-5')
     await migrateCards(db)
-    assert.equal((await db.prepare('SELECT explanation FROM cards WHERE id = ?').get('js-1')).explanation, 'Min rettelse')
+    assert.equal((await db.prepare('SELECT explanation FROM cards WHERE id = ?').get('js-5')).explanation, 'Min rettelse')
     handler = makeHandler()
     assert.equal((await request('/health', { direct: true })).status, 200)
-    assert.equal((await request('/cards')).data.cards.length, 146)
+    assert.equal((await request('/cards')).data.cards.length, 278)
     assert.equal((await request('/explanations')).status, 401)
     const credentials = { email: 'netlify@example.com', password: 'a-secret-password' }
     const registration = await request('/auth/register', { method: 'POST', body: credentials })
@@ -66,8 +66,8 @@ test('Netlify adapter with async libSQL: auth, isolation, cookies and cold start
     assert.equal((await request('/auth/register', { method: 'POST', body: credentials })).status, 409)
     assert.equal((await request('/auth/login', { method: 'POST', body: { ...credentials, password: 'wrong-password' } })).status, 401)
     const cookie = registration.cookie
-    assert.equal((await request('/explanations/js-1', { method: 'PUT', cookie, csrf: false, body: { text: 'blocked' } })).status, 403)
-    assert.equal((await request('/explanations/js-1', { method: 'PUT', cookie, body: { text: 'My answer' } })).status, 200)
+    assert.equal((await request('/explanations/js-5', { method: 'PUT', cookie, csrf: false, body: { text: 'blocked' } })).status, 403)
+    assert.equal((await request('/explanations/js-5', { method: 'PUT', cookie, body: { text: 'My answer' } })).status, 200)
     // New Express instance / database connection, as on a function cold start.
     handler = makeHandler()
     assert.equal((await request('/auth/me', { cookie })).data.user.email, credentials.email)

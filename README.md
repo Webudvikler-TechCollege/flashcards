@@ -1,6 +1,6 @@
 # DevCards – monorepo
 
-React-frontend og Node.js/Express-backend med 146 danske flashcards, brugeroprettelse, login og private forklaringer. Det oprindelige frontend-projekt i `../../Frontends/javascript-flashcards` er ikke ændret.
+React-frontend og Node.js/Express-backend med 278 flashcards med danske forklaringer, brugeroprettelse, login og private forklaringer. Det oprindelige frontend-projekt i `../../Frontends/javascript-flashcards` er ikke ændret.
 
 ## Netlify + Turso
 
@@ -43,7 +43,9 @@ apps/
     src/api.js         HTTP-klient; ingen flashcard-data i frontend
   api/                 Express + node:sqlite lokalt / libSQL i Turso
     data/flashcards.json  Oprindelige 36 kort til engangsimport
-    data/flashcards-expanded.json  110 ekstra kort til engangsopdatering
+    data/flashcards-expanded.json  110 historiske kort til engangsopdatering
+    data/requested-terms.json  Det aktuelle udvalg med præcis case og id-koblinger
+    data/requested-content-*.json  Nye danske forklaringer og kodeeksempler
     src/migrations.js  Importerer kort til SQLite én gang
     src/app.js         API, autentifikation og database
     src/app.test.js    Integrationstest med separat, midlertidig database
@@ -64,28 +66,30 @@ Eksempel i en SQLite-klient:
 
 ```sql
 SELECT * FROM cards;
-UPDATE cards SET explanation = 'En opdateret forklaring' WHERE id = 'js-1';
+UPDATE cards SET explanation = 'En opdateret forklaring' WHERE id = 'js-5';
 INSERT INTO cards (id, category, term, explanation, example)
-VALUES ('js-7', 'Javascript', 'spread syntax', 'Spreder elementer fra et array.', 'const copy = [...items];');
+VALUES ('custom-1', 'Javascript', 'My new term', 'En forklaring til det nye kort.', 'const example = 1;');
 ```
 
 Ved lokal drift gemmes flashcards, brugere, sessioner og forklaringer i `apps/api/storage/flashcards.sqlite`. På Netlify gemmes de i Turso. Data overlever genstart. Tag backup af databasen; stop serveren før en simpel filkopi, eller brug SQLite-backupværktøjer, som håndterer WAL korrekt. Testene bruger ikke denne database.
 
 ## Termer og kategorier
 
-Migration `003-english-terms-and-categories` retter korttitlerne til engelske termer med små bogstaver og samler kortene under **Javascript, React, API, Git og Typescript**. Hooks og router hører under React, Node.js under Javascript og Prisma/databasebegreber under API. Oversættelser og kategorimapping ligger i `apps/api/data/card-labels.json`.
+Det aktuelle udvalg har **278 unikke termer** fra den ønskede ordliste. Case og tegn bevares præcis, blandt andet `Component`, `Spread Operator`, `useState()`, `JSON.parse()`, `browserRouter` og `for…of`. Det gentagne `push` optræder én gang; `HTTP method` og `http method` er to forskellige titler. Titlerne er labels: hvor en titel ikke er gyldig kode, forklarer kortet den korrekte brug, eksempelvis at `document.cookie` er en egenskab og ikke et funktionskald.
 
-Kun `term` og `category` ændres. Forklaringerne er stadig danske, og kodeeksempler beholder korrekt case, eksempelvis `useState`, `Promise.all()` og `<Outlet />`. Titlerne vises som `usestate`, `promise.all()` og `outlet`; de er labels, ikke kode til kopiering. Kort-ID'er og elevsvar bevares. Migrationen kører én gang og overskriver ikke senere manuelle rettelser ved genstart.
+Kategorierne er **Javascript, React, API, Git og Typescript**. UI, CSS og design ligger under React; projektarbejde under Git; databasebegreber under API. Det gør hele listen tilgængelig inden for de fem valgte filtre.
 
-Nye kort oprettet i Prisma Studio skal følge samme navngivning og bruge en af de fem kategorier. Historiske JSON-importfiler indeholder fortsat de oprindelige labels; migration 003 normaliserer dem ved første import.
+Migration `005-requested-terms` erstatter kortudvalget én gang. 93 tilsvarende begreber bevarer deres gamle ID, og 185 nye får stabile ID'er. De 53 udgåede kort flyttes til `archived_cards`; ingen elevsvar slettes. Arkiverede kort vises ikke i kortbunken, men deres metadata og tidligere elevsvar findes stadig i databasen. Eventuelle ekstra kort uden for ordlisten arkiveres også. Tag backup før migrationen.
+
+`requested-terms.json` beskriver det aktuelle udvalg. `requested-catalog.js` samler nye tekster og genbruger relevante tidligere forklaringer og eksempler. Historiske migrationer og JSON-filer bevares for at kunne opgradere gamle databaser; migration 005 erstatter den tidligere regel om lowercase-titler. Senere manuelle ændringer overskrives ikke ved genstart.
 
 ## Danske forklaringer med LIX 20
 
-De 146 kort har korte danske forklaringer i `apps/api/data/explanations-da-lix20.json`. Migration `004-danish-explanations-lix20` erstatter de eksisterende faglige forklaringer én gang. Den ændrer ikke termer, kategorier, kodeeksempler eller elevernes egne svar. Senere manuelle rettelser bevares ved genstart.
+Alle 278 aktuelle kort har danske forklaringer med LIX 20 ved afrunding. Nye tekster ligger i `requested-content-*.json`, og genbrugte tekster kommer fra `explanations-da-lix20.json`. Den historiske migration `004-danish-explanations-lix20` opdaterede de oprindelige 146 kort; migration 005 samler det nye udvalg. Elevernes egne svar ændres ikke.
 
-Alle tekster måles til **LIX 20 ved afrunding** med `src/readability.js`: antal ord pr. sætning plus procentdelen af ord med mere end seks bogstaver. Danske bogstaver tælles med, tal tæller som ord, og bindestregsord tæller som ét ord. Punktum inde i et navn som Node.js afslutter ikke en sætning. Andre målere kan tælle kodeord anderledes. LIX måler tekstens form, ikke hvor svært selve fagbegrebet er.
+Alle tekster måles til **LIX 20 ved afrunding** med `apps/api/src/readability.js`: antal ord pr. sætning plus procentdelen af ord med mere end seks bogstaver. Danske bogstaver tælles med, tal tæller som ord, og bindestregsord tæller som ét ord. Punktum inde i et navn som Node.js afslutter ikke en sætning. Andre målere kan tælle kodeord anderledes. LIX måler tekstens form, ikke hvor svært selve fagbegrebet er.
 
-`npm test` kontrollerer LIX, dækning af alle 146 kort og at migrationen bevarer andre data. På Turso anvendes migrationer eksplicit med `npm run db:turso:setup`; lokalt sker det ved opstart. Tag backup af kortene før nye redaktionelle migrationer, da de bevidst erstatter tidligere forklaringer.
+`npm test` kontrollerer LIX, dækning og præcis case for alle 278 aktuelle kort og at migrationen bevarer andre data. På Turso anvendes migrationer eksplicit med `npm run db:turso:setup`; lokalt sker det ved opstart. Tag backup af kortene før nye redaktionelle migrationer, da de bevidst erstatter tidligere forklaringer.
 
 ## Prisma Studio
 
@@ -95,7 +99,7 @@ Alle tekster måles til **LIX 20 ved afrunding** med `src/readability.js`: antal
 npm run db:studio
 ```
 
-Studio åbner på **http://localhost:5555**. Her kan du se og redigere `cards`, `users`, `explanations`, `sessions` og `migrations`. Rediger normalt kun kortenes indhold; ændr ikke password-hashes, kort-ID'er eller migrationsregistreringer manuelt. Tag backup før større ændringer. Genindlæs flashcard-siden efter redigering af kort.
+Studio åbner på **http://localhost:5555**. Her kan du se og redigere `cards`, `archived_cards`, `users`, `explanations`, `sessions` og `migrations`. Rediger normalt kun kortenes indhold; ændr ikke password-hashes, kort-ID'er eller migrationsregistreringer manuelt. Tag backup før større ændringer. Genindlæs flashcard-siden efter redigering af kort.
 
 Prisma Studio bruger `apps/api/prisma.config.ts` og læser den lokale SQLite-database direkte, ikke Turso. Backend bruger `node:sqlite` lokalt og `@libsql/client` mod Turso; der er ikke tilføjet Prisma Client eller Prisma Migrate. Kør backend én gang først, hvis databasen endnu ikke findes.
 

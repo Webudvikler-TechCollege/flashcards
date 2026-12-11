@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { migrateCards } from './migrations.js'
+import { migrateCards as migrateAllCards } from './migrations.js'
+
+// Historical migrations remain regression-tested in isolation.
+const migrateCards = db => migrateAllCards(db, { includeCatalog: false })
 import { createApp } from './app.js'
 
 test('one-time import preserves edits, deletions and existing student data', async () => {
@@ -101,7 +104,7 @@ test('API reads current database content, not JSON or startup cache', async () =
     db.prepare('INSERT INTO cards VALUES (?, ?, ?, ?, ?)').run('custom-1', 'JavaScript', 'Testbegreb', 'Min forklaring', 'Et eksempel')
     const response = await fetch(`${base}/cards`)
     const { cards } = await response.json()
-    assert.equal(cards.length, 147)
+    assert.equal(cards.length, 279)
     assert.equal(cards.find(card => card.id === 'custom-1').term, 'Testbegreb')
     const headers = { 'Content-Type': 'application/json', 'X-Devcards-Request': '1' }
     const registration = await fetch(`${base}/auth/register`, { method: 'POST', headers, body: JSON.stringify({ email: 'test@example.com', password: 'a-long-password' }) })

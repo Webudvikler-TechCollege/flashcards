@@ -17,7 +17,7 @@ TURSO_AUTH_TOKEN=dit-private-token
 
 Del aldrig tokenet i chat, GitHub eller frontend-kode. Brug ikke et `VITE_`-prefix: det ville kunne gøre hemmeligheden tilgængelig i browseren. Planlæg rotation inden tokenets eventuelle udløb.
 
-## 2. Opret tabeller og de 146 kort
+## 2. Opret tabeller og de 278 kort
 
 På din computer, med Node.js 24+:
 
@@ -33,7 +33,7 @@ cp .env.example .env
 npm run db:turso:setup
 ```
 
-Vent på beskeden `Turso is ready: 146 cards`. Kommandoen opretter tabeller og kører de eksisterende migrationer. Den kan køres igen uden at nulstille brugerdata eller overskrive allerede gennemførte migrationers kortrettelser.
+Vent på beskeden `Turso is ready: 278 cards`. Kommandoen opretter tabeller og kører de eksisterende migrationer. Den kan køres igen uden at nulstille brugerdata eller overskrive allerede gennemførte migrationers kortrettelser.
 
 **Migrationer kører ikke i Netlify-builds eller ved hver cold start.** Kør setup-kommandoen før første deployment og ved fremtidige databaseændringer. Det undgår, at preview-builds eller samtidige functions ændrer produktionsdatabasens struktur.
 
@@ -81,7 +81,7 @@ Frontend bruger fortsat relative `/api`-adresser. Netlify videresender dem til f
 
 `npm run dev` fungerer fortsat med lokal SQLite og indlæser ikke automatisk rodens `.env`. `npm run db:studio` administrerer fortsat **den lokale SQLite-fil**, ikke Turso. Dermed påvirker lokale Studio-rettelser ikke det publicerede site.
 
-Administrér Turso med udbyderens dashboard/SQL-værktøjer eller Turso CLI. Kortene ligger i `cards`. Bevar kort-ID'er, brug engelske lowercase-termer og kategorierne Javascript, React, API, Git og Typescript.
+Administrér Turso med udbyderens dashboard/SQL-værktøjer eller Turso CLI. Kortene ligger i `cards`. Bevar kort-ID'er og titlernes case fra den ønskede ordliste. Brug kategorierne Javascript, React, API, Git og Typescript. Udgåede kort findes i `archived_cards`; deres elevsvar er bevaret, men kortene vises ikke i bunken.
 
 Hvis du bevidst vil køre den lokale backend mod Turso, kan du sætte Turso-variabler i shell eller starte backend fra roden med:
 

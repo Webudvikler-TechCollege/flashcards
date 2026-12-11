@@ -27,7 +27,7 @@ import { createApp } from './app.js'
   await start()
   try {
     const cards = await request('/cards')
-    assert.equal(cards.data.cards.length, 146)
+    assert.equal(cards.data.cards.length, 278)
     assert.equal((await request('/explanations')).status, 401)
     assert.equal((await request('/auth/register', { method: 'POST', body: { email: 'bad', password: 'short' } })).status, 400)
     const credentials = { email: 'student@example.com', password: 'Very-secret-password-42' }
@@ -39,15 +39,15 @@ import { createApp } from './app.js'
     assert.equal((await request('/auth/me', { cookie })).data.user.email, credentials.email)
     assert.equal((await request('/auth/register', { method: 'POST', body: credentials })).status, 409)
     assert.equal((await request('/auth/login', { method: 'POST', body: { ...credentials, password: 'wrong-password-42' } })).status, 401)
-    assert.equal((await request('/explanations/js-1', { method: 'PUT', cookie, csrf: false, body: { text: 'blocked' } })).status, 403)
+    assert.equal((await request('/explanations/js-5', { method: 'PUT', cookie, csrf: false, body: { text: 'blocked' } })).status, 403)
     assert.equal((await request('/explanations/unknown', { method: 'PUT', cookie, body: { text: 'x' } })).status, 404)
-    assert.equal((await request('/explanations/js-1', { method: 'PUT', cookie, body: { text: 'x'.repeat(10001) } })).status, 400)
+    assert.equal((await request('/explanations/js-5', { method: 'PUT', cookie, body: { text: 'x'.repeat(10001) } })).status, 400)
     const text = 'En funktion husker sit omgivende scope.'
-    assert.equal((await request('/explanations/js-1', { method: 'PUT', cookie, body: { text } })).status, 200)
+    assert.equal((await request('/explanations/js-5', { method: 'PUT', cookie, body: { text } })).status, 200)
     assert.equal((await request('/explanations', { cookie })).data.explanations[0].text, text)
     const other = await request('/auth/register', { method: 'POST', body: { email: 'other@example.com', password: credentials.password } })
     assert.deepEqual((await request('/explanations', { cookie: other.cookie })).data.explanations, [])
-    await request('/explanations/js-1', { method: 'PUT', cookie: other.cookie, body: { text: 'Et andet svar', userId: registered.data.user.id } })
+    await request('/explanations/js-5', { method: 'PUT', cookie: other.cookie, body: { text: 'Et andet svar', userId: registered.data.user.id } })
     assert.equal((await request('/explanations', { cookie })).data.explanations[0].text, text)
     await stop()
     await start()

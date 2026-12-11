@@ -4,9 +4,10 @@ import labels from '../data/card-labels.json' with { type: 'json' }
 import danishExplanations from '../data/explanations-da-lix20.json' with { type: 'json' }
 import { measureLix } from './readability.js'
 import { batch } from './database.js'
+import { requestedCards } from './requested-catalog.js'
 
 // Run explicitly before a remote deployment, not on every function cold start.
-export async function migrateCards(db) {
+export async function migrateCards(db, { includeCatalog = true } = {}) {
   await db.exec('BEGIN IMMEDIATE')
   try {
     await db.exec(`
@@ -57,6 +58,35 @@ export async function migrateCards(db) {
       })
       updates.push({ sql: 'INSERT INTO migrations (id, applied_at) VALUES (?, ?)', args: [explanationMigration, new Date().toISOString()] })
       await batch(db, updates)
+    }
+    const catalogMigration = '005-requested-terms'
+    if (includeCatalog && !await db.prepare('SELECT id FROM migrations WHERE id = ?').get(catalogMigration)) {
+      await db.exec(`CREATE TABLE IF NOT EXISTS archived_cards (
+        id TEXT PRIMARY KEY NOT NULL, category TEXT NOT NULL, term TEXT NOT NULL,
+        explanation TEXT NOT NULL, example TEXT NOT NULL, archived_at TEXT NOT NULL
+      );`)
+      const ids = requestedCards.map(card => card.id)
+      const placeholders = ids.map(() => '?').join(', ')
+      const now = new Date().toISOString()
+      const statements = [
+        {
+          sql: `INSERT INTO archived_cards (id, category, term, explanation, example, archived_at)
+            SELECT id, category, term, explanation, example, ? FROM cards WHERE id NOT IN (${placeholders})
+            ON CONFLICT(id) DO NOTHING`,
+          args: [now, ...ids],
+        },
+        // explanations intentionally has no cascading card FK: student answers
+        // for archived concepts remain intact and their metadata is kept above.
+        { sql: `DELETE FROM cards WHERE id NOT IN (${placeholders})`, args: ids },
+        ...requestedCards.map(card => ({
+          sql: `INSERT INTO cards (id, category, term, explanation, example) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET category = excluded.category, term = excluded.term,
+              explanation = excluded.explanation, example = excluded.example`,
+          args: [card.id, card.category, card.term, card.explanation, card.example],
+        })),
+        { sql: 'INSERT INTO migrations (id, applied_at) VALUES (?, ?)', args: [catalogMigration, now] },
+      ]
+      await batch(db, statements)
     }
     await db.exec('COMMIT')
   } catch (error) {
